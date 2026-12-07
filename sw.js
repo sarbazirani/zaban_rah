@@ -1,5 +1,5 @@
-const CACHE = 'vazherah-shell-v1';
-const FILES = ['./', './index.html', './styles.css', './app.js', './core.js', './db.js', './content.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'vazherah-shell-v2';
+const FILES = ['./', './index.html', './styles.css', './app.js', './core.js', './db.js', './github-sync.js', './content.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES))));
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) if (key.startsWith('vazherah-shell-') && key !== CACHE) await caches.delete(key);

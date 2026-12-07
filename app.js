@@ -1,11 +1,13 @@
 import { schedule, eligible, accuracy, dayKey } from './core.js';
 import { openDB, all, put, backup, restoreMerge, recordAttempt } from './db.js';
+import { syncGithub } from './github-sync.js';
 
 const app = document.querySelector('#app');
 const titles = {dashboard:'نمای کلی',cards:'مرور واژگان',grammar:'آموزش گرامر',quiz:'آزمون یادگرفته‌ها',reading:'درک مطلب و کلوز',weak:'نقاط نیازمند مرور',stats:'آمار پیشرفت',settings:'تنظیمات و پشتیبان'};
 const categoryNames = {general:'عمومی',academic:'دانشگاهی',electrical:'برق'};
 let db, content, progress = {}, attempts = [], settings = {}, currentCard = null, flipped = false;
 let filter = 'due', category = 'all', search = '', lessonId = null, quiz = null, quizMode = 'learned', installEvent = null;
+let syncTimer = null, syncing = false, syncAgain = false;
 const fa = number => new Intl.NumberFormat('fa-IR').format(number);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const byId = id => content.cards.find(item => item.id === id) || content.lessons.find(item => item.id === id);
@@ -125,7 +127,34 @@ function statsView() {
   const week=attempts.filter(item=>item.at>=Date.now()-7*86400000), prev=attempts.filter(item=>item.at>=Date.now()-14*86400000&&item.at<Date.now()-7*86400000);
   return heading('آمار پیشرفت','روند واقعی پاسخ‌های ثبت‌شده، نه تعداد فعالیت‌ها.')+`<div class="metrics">${metric('کل پاسخ‌ها',attempts.length,'همهٔ تمرین‌ها','▥')}${metric('دقت کل',percent(accuracy(attempts)),'بر اساس پاسخ‌ها','◎',true)}${metric('این هفت روز',percent(accuracy(week)),fa(week.length)+' پاسخ','↗',true)}${metric('هفت روز پیش',percent(accuracy(prev)),fa(prev.length)+' پاسخ','◷',true)}</div><div class="grid-two"><section class="panel"><h2>دقت روزانه</h2><p>هر ستون درصد پاسخ صحیح همان روز است.</p>${chart(7)}</section><section class="panel"><h2>عملکرد بر اساس موضوع</h2>${types.map(([key,label])=>{const data=attempts.filter(item=>item.type===key),v=accuracy(data);return `<div class="progress-label"><span>${label}</span><span>${percent(v)} · ${fa(data.length)} پاسخ</span></div><div class="bar"><span style="width:${v||0}%"></span></div>`}).join('')}<p>گرامر مسلط‌شده بر اساس مرورهای متوالی: ${fa(m.mastery)} مبحث.</p></section></div><div class="panel" style="margin-top:16px"><h2>برآورد آمادگی</h2>${attempts.length<20?'<p>هنوز حداقل ۲۰ پاسخ برای نشان دادن شاخص تمرین ندارید. برآورد پیشین حدود ۲۰ تا ۴۰٪ بود و بر آزمون استانداردشده مبتنی نبود.</p>':`<p>دقت ${fa(accuracy(attempts))}٪ در ${fa(attempts.length)} پاسخ برنامه، شاخص عملکرد همین تمرین‌هاست؛ نمونهٔ آزمون واقعی و نمایندهٔ کنکور نیست و نمی‌توان آن را درصد کنکور پیش‌بینی کرد.</p>`}<div class="alert">نوع سؤال، تکرار، دانش قبلی و کم‌بودن نمونه می‌توانند دقت برنامه را از نتیجهٔ واقعی کنکور متفاوت کنند.</div></div>`;
 }
-function settingsView(){return heading('تنظیمات و پشتیبان','اطلاعات یادگیری شما فقط روی این دستگاه نگهداری می‌شود.')+`<div class="grid-two"><section class="panel"><h2>پشتیبان‌گیری</h2><p>پیش از پاک‌کردن داده‌های مرورگر یا انتقال دستگاه، فایل پشتیبان را دانلود و در مکانی امن نگهداری کنید.</p><div class="rating" style="justify-content:start">${button('دریافت پشتیبان JSON','export')}${button('بازیابی و ادغام پشتیبان','import','btn btn-soft')}</div><input type="file" id="import-file" accept="application/json,.json" class="hide"><p>بازیابی رکوردهای جدید را اضافه می‌کند؛ برای شناسهٔ یکسان، نسخهٔ جدیدتر پیشرفت حفظ می‌شود. پاسخ‌های ثبت‌شده با شناسهٔ یکسان تکرار نمی‌شوند.</p></section><section class="panel"><h2>نصب و نگهداری</h2><p>پس از نخستین بارگذاری، فایل‌های برنامه روی مرورگر ذخیره می‌شوند. مرورگر ممکن است داده‌های سایت را پاک کند؛ پشتیبان مستقل تهیه کنید.</p><div class="rating" style="justify-content:start">${installEvent?button('نصب برنامه','install'):''}${button('درخواست ذخیره‌سازی پایدار','persist','btn btn-outline')}</div><p>در اندروید، در صورت نمایش، از منوی مرورگر «نصب برنامه» یا «افزودن به صفحهٔ اصلی» را انتخاب کنید. برای دسترسی از تلفن، برنامه باید از نشانی HTTPS معتبر بارگذاری شود.</p></section></div>`}
+function settingsView(){const config=settings['github-config']?.value || {};return heading('تنظیمات و پشتیبان','پیشرفت محلی است و در صورت تنظیم با مخزن خصوصی همگام می‌شود.')+`<div class="grid-two"><section class="panel"><h2>پشتیبان‌گیری</h2><p>پیش از پاک‌کردن داده‌های مرورگر یا انتقال دستگاه، فایل پشتیبان را دانلود و در مکانی امن نگهداری کنید.</p><div class="rating" style="justify-content:start">${button('دریافت پشتیبان JSON','export')}${button('بازیابی و ادغام پشتیبان','import','btn btn-soft')}</div><input type="file" id="import-file" accept="application/json,.json" class="hide"><p>رکوردهای جدید اضافه می‌شوند؛ برای وضعیت یکسان، نسخهٔ جدیدتر حفظ می‌شود.</p></section><section class="panel"><h2>همگام‌سازی با GitHub</h2><p>یک مخزن خصوصی و کلید محدود به همان مخزن لازم است. کلید فقط در مرورگر این دستگاه ذخیره می‌شود و در پشتیبان صادرشده قرار نمی‌گیرد.</p><p class="alert">کلید در حافظهٔ مرورگر رمزگذاری نمی‌شود. هر اسکریپت مخرب روی همین سایت یا فرد دارای دسترسی به مرورگر می‌تواند به آن دست یابد؛ برای آن تاریخ انقضا بگذارید و از نسخهٔ مطمئن برنامه استفاده کنید.</p><div class="toolbar"><label>نام حساب <input class="input" id="github-owner" value="${esc(config.owner||'')}" autocomplete="off" dir="ltr"></label><label>نام مخزن خصوصی <input class="input" id="github-repo" value="${esc(config.repo||'')}" autocomplete="off" dir="ltr"></label><label>کلید دسترسی <input class="input" id="github-token" type="password" autocomplete="off" placeholder="${config.token?'برای حفظ کلید فعلی خالی بگذارید':'کلید GitHub'}" dir="ltr"></label></div><div class="rating" style="justify-content:start">${button('اتصال و همگام‌سازی','github-connect')}${config.token?button('همگام‌سازی اکنون','github-sync','btn btn-soft'):''}${config.token?button('حذف کلید از دستگاه','github-disconnect','btn btn-outline'):''}</div><p>آخرین همگام‌سازی موفق: ${date(settings['github-last-sync']?.value)}. تاریخچهٔ پاسخ‌ها ادغام می‌شود؛ در تعارض وضعیت یک کارت، آخرین تغییر بر اساس ساعت دستگاه انتخاب می‌شود و نسخه‌های قبلی در مخزن حفظ می‌شوند.</p></section><section class="panel"><h2>نصب و نگهداری</h2><p>پس از نخستین بارگذاری، فایل‌های برنامه روی مرورگر ذخیره می‌شوند. مرورگر ممکن است داده‌های سایت را پاک کند؛ پشتیبان مستقل تهیه کنید.</p><div class="rating" style="justify-content:start">${installEvent?button('نصب برنامه','install'):''}${button('درخواست ذخیره‌سازی پایدار','persist','btn btn-outline')}</div><p>روی تلفن برنامه را از نشانی HTTPS باز و نصب کنید.</p></section></div>`}
+
+function queueSync() {
+  if (!settings['github-config']?.value?.token) return;
+  if (syncing) {syncAgain=true;return;}
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(()=>runSync().catch(error=>message('همگام‌سازی انجام نشد: '+error.message)),3000);
+}
+async function runSync(config=settings['github-config']?.value, saveConfig=false) {
+  if (!config?.token) throw new Error('ابتدا اتصال GitHub را تنظیم کنید.');
+  if (syncing) {syncAgain=true;return;}
+  syncing=true;
+  try {
+    const local=await backup(db);
+    if (!settings['github-before-sync']) {
+      const snapshot={id:'github-before-sync',value:local,updatedAt:Date.now()};
+      await put(db,'settings',snapshot);settings[snapshot.id]=snapshot;
+    }
+    const merged=await syncGithub(config,{progress:local.stores.progress,attempts:local.stores.attempts});
+    await restoreMerge(db,{format:'vazherah-backup',schema:local.schema,stores:{progress:merged.progress,attempts:merged.document.attempts,settings:[]}});
+    if(saveConfig) await put(db,'settings',{id:'github-config',value:config,updatedAt:Date.now()});
+    await put(db,'settings',{id:'github-last-sync',value:Date.now(),updatedAt:Date.now()});
+    await refresh();render();message('همگام‌سازی انجام شد.');
+  } finally {
+    syncing=false;
+    if(syncAgain){syncAgain=false;queueSync();}
+  }
+}
 
 function render(){
   const route=currentRoute(); document.querySelector('#page-title').textContent=titles[route];
@@ -134,6 +163,7 @@ function render(){
 }
 async function saveReview(id,grade) {
   const record={...schedule(progress[id]||{},grade),id}; await put(db,'progress',record); progress[id]=record;
+  queueSync();
   const total=Object.values(progress).filter(item=>item.seen).length;
   if(total && total%10===0&&!settings[`prompt-${total}`]) {
     const item={id:`prompt-${total}`,value:true,updatedAt:Date.now()};await put(db,'settings',item);settings[item.id]=item;
@@ -146,7 +176,7 @@ async function answer(choice){
   const target=q.type==='vocab'?(q.origin==='assembled'?q.dependencies[0]:q.dependencies[q.correct]):q.type==='grammar'?q.dependencies[0]:null;
   const updated=target&&progress[target]?{...schedule(progress[target],correct?'known':'again',now),id:target}:null;
   const attempt={id:globalThis.crypto?.randomUUID?.()||`${now}-${Math.random()}`,questionId:q.id,type:q.type,choice,correct,at:now,targetId:target||null};
-  try{await recordAttempt(db,attempt,updated);attempts.push(attempt);if(updated)progress[target]=updated;quiz.answered=true;quiz.choice=choice;if(correct)quiz.correct++;render();}finally{quiz.busy=false;}
+  try{await recordAttempt(db,attempt,updated);attempts.push(attempt);if(updated)progress[target]=updated;quiz.answered=true;quiz.choice=choice;if(correct)quiz.correct++;render();queueSync();}finally{quiz.busy=false;}
 }
 async function action(event){
   const node=event.target.closest('[data-action]');if(!node)return;
@@ -154,7 +184,7 @@ async function action(event){
   if(act==='filter'){filter=node.dataset.value;currentCard=null;flipped=false;render();}
   else if(act==='flip'){flipped=!flipped;render();}
   else if(act==='next-card'){chooseCard(filteredCards(),true);flipped=false;render();}
-  else if(act==='hard'){const p={...(progress[currentCard]||{}),id:currentCard,hard:!progress[currentCard]?.hard,updatedAt:Date.now()};await put(db,'progress',p);progress[currentCard]=p;render();}
+  else if(act==='hard'){const p={...(progress[currentCard]||{}),id:currentCard,hard:!progress[currentCard]?.hard,updatedAt:Date.now()};await put(db,'progress',p);progress[currentCard]=p;render();queueSync();}
   else if(act==='speak'){const card=byId(currentCard);if('speechSynthesis'in window){const utterance=new SpeechSynthesisUtterance(card.word);utterance.lang='en-US';speechSynthesis.cancel();speechSynthesis.speak(utterance);}else message('تلفظ در این مرورگر در دسترس نیست.');}
   else if(act.startsWith('rate-')){await saveReview(currentCard,act.slice(5));chooseCard(filteredCards(),true);flipped=false;render();}
   else if(act==='lesson'){lessonId=node.dataset.id;render();}
@@ -167,6 +197,9 @@ async function action(event){
   else if(act==='open-weak'){const item=byId(node.dataset.id);if(item?.word){filter='all';category='all';search='';currentCard=item.id;flipped=false;location.hash='cards';}else if(item){lessonId=item.id;location.hash='grammar';}}
   else if(act==='export'){const data=await backup(db),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`vazherah-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('فایل پشتیبان آماده شد.');}
   else if(act==='import')document.querySelector('#import-file').click();
+  else if(act==='github-connect'){const config={owner:document.querySelector('#github-owner').value.trim(),repo:document.querySelector('#github-repo').value.trim(),token:document.querySelector('#github-token').value.trim()||settings['github-config']?.value?.token||''};await runSync(config,true);}
+  else if(act==='github-sync')await runSync();
+  else if(act==='github-disconnect'){if(syncing)throw new Error('ابتدا پایان همگام‌سازی جاری را صبر کنید.');clearTimeout(syncTimer);const item={id:'github-config',value:null,updatedAt:Date.now()};await put(db,'settings',item);settings[item.id]=item;render();message('کلید از تنظیمات این دستگاه حذف شد.');}
   else if(act==='persist'){const ok=await navigator.storage?.persist?.();message(ok?'ذخیره‌سازی پایدار فعال است.':'مرورگر ذخیره‌سازی پایدار را تضمین نکرد؛ پشتیبان بگیرید.');}
   else if(act==='install'&&installEvent){await installEvent.prompt();installEvent=null;render();}
 }
@@ -176,15 +209,15 @@ app.addEventListener('input',event=>{if(event.target.id==='card-search'){search=
 app.addEventListener('change',async event=>{try{
   if(event.target.id==='card-category'){category=event.target.value;currentCard=null;flipped=false;render();}
   if(event.target.id==='quiz-mode'){quizMode=event.target.value;render();}
-  if(event.target.id==='import-file'&&event.target.files[0]){const file=event.target.files[0];if(file.size>10*1024*1024)throw new Error('فایل بیش از ۱۰ مگابایت است.');const data=JSON.parse(await file.text());await restoreMerge(db,data);await refresh();render();message('پشتیبان با اطلاعات موجود ادغام شد.');}
+  if(event.target.id==='import-file'&&event.target.files[0]){const file=event.target.files[0];if(file.size>10*1024*1024)throw new Error('فایل بیش از ۱۰ مگابایت است.');const data=JSON.parse(await file.text());await restoreMerge(db,data);await refresh();render();queueSync();message('پشتیبان با اطلاعات موجود ادغام شد.');}
 }catch(error){message('خطا: '+error.message);}});
 window.addEventListener('hashchange',()=>{quiz=null;document.querySelector('.sidebar').classList.remove('open');render();});
 document.querySelector('#menu').addEventListener('click',()=>document.querySelector('.sidebar').classList.toggle('open'));
 document.querySelector('#theme-toggle').addEventListener('click',async()=>{const item={id:'theme',value:document.documentElement.classList.contains('dark')?'light':'dark',updatedAt:Date.now()};await put(db,'settings',item);settings.theme=item;document.documentElement.classList.toggle('dark',item.value==='dark');});
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installEvent=event;if(currentRoute()==='settings')render();});
 function network(){document.querySelector('#network').textContent=navigator.onLine?'● آنلاین':'● آفلاین';}
-window.addEventListener('online',network);window.addEventListener('offline',network);
+window.addEventListener('online',()=>{network();queueSync();});window.addEventListener('offline',network);
 try{
-  db=await openDB();const response=await fetch('./content.json');if(!response.ok)throw new Error('محتوای آموزشی بارگذاری نشد.');content=await response.json();await refresh();network();render();
+  db=await openDB();const response=await fetch('./content.json');if(!response.ok)throw new Error('محتوای آموزشی بارگذاری نشد.');content=await response.json();await refresh();network();render();queueSync();
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>message('ذخیرهٔ آفلاین فعال نشد؛ نشانی HTTPS یا localhost را بررسی کنید.'));
 }catch(error){app.innerHTML=`<div class="panel"><h2>برنامه آماده نشد</h2><p>${esc(error.message)}</p><p>برنامه را از طریق سرور محلی باز کنید و اجازهٔ ذخیره‌سازی مرورگر را بررسی کنید.</p></div>`;}

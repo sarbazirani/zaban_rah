@@ -46,7 +46,7 @@ export async function backup(db) {
     const tx = db.transaction(STORES, 'readonly');
     for (const name of STORES) {
       const request = tx.objectStore(name).getAll();
-      request.onsuccess = () => { stores[name] = request.result; };
+      request.onsuccess = () => { stores[name] = name === 'settings' ? request.result.filter(item => !['github-config','github-before-sync'].includes(item.id)) : request.result; };
     }
     tx.oncomplete = () => resolve({ format: 'vazherah-backup', schema: VERSION, exportedAt: new Date().toISOString(), stores });
     tx.onabort = tx.onerror = () => reject(tx.error || new Error('تهیه نسخه پشتیبان انجام نشد.'));
