@@ -1,0 +1,190 @@
+import { schedule, eligible, accuracy, dayKey } from './core.js';
+import { openDB, all, put, backup, restoreMerge, recordAttempt } from './db.js';
+
+const app = document.querySelector('#app');
+const titles = {dashboard:'نمای کلی',cards:'مرور واژگان',grammar:'آموزش گرامر',quiz:'آزمون یادگرفته‌ها',reading:'درک مطلب و کلوز',weak:'نقاط نیازمند مرور',stats:'آمار پیشرفت',settings:'تنظیمات و پشتیبان'};
+const categoryNames = {general:'عمومی',academic:'دانشگاهی',electrical:'برق'};
+let db, content, progress = {}, attempts = [], settings = {}, currentCard = null, flipped = false;
+let filter = 'due', category = 'all', search = '', lessonId = null, quiz = null, quizMode = 'learned', installEvent = null;
+const fa = number => new Intl.NumberFormat('fa-IR').format(number);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+const byId = id => content.cards.find(item => item.id === id) || content.lessons.find(item => item.id === id);
+const date = timestamp => timestamp ? new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeStyle:'short'}).format(timestamp) : 'هنوز مرور نشده';
+const percent = value => value === null ? '—' : `${fa(value)}٪`;
+const message = text => { const box=document.querySelector('#toast'); box.textContent=text; box.classList.add('show'); setTimeout(()=>box.classList.remove('show'),3000); };
+const heading = (title, subtitle, extra='') => `<div class="page-heading"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${extra}</div>`;
+const empty = (title, text) => `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`;
+const button = (text, action, cls='btn') => `<button class="${cls}" data-action="${action}">${esc(text)}</button>`;
+const gradeLabels = {again:'بلد نبودم',almost:'تقریباً بلد بودم',known:'بلد بودم'};
+
+function markdown(raw) {
+  const inline = line => esc(line).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_, target, label)=>esc(label || target));
+  return raw.split('\n').map(line => {
+    if (line.startsWith('### ')) return `<h3>${inline(line.slice(4))}</h3>`;
+    if (line.startsWith('> ')) return `<blockquote>${inline(line.slice(2))}</blockquote>`;
+    if (line.startsWith('- ')) return `<p>• ${inline(line.slice(2))}</p>`;
+    return line.trim() ? `<p>${inline(line)}</p>` : '';
+  }).join('');
+}
+async function refresh() {
+  progress = Object.fromEntries((await all(db,'progress')).map(item=>[item.id,item]));
+  attempts = (await all(db,'attempts')).sort((a,b)=>a.at-b.at);
+  settings = Object.fromEntries((await all(db,'settings')).map(item=>[item.id,item]));
+  document.documentElement.classList.toggle('dark', settings.theme?.value === 'dark');
+}
+function currentRoute() { const value = location.hash.slice(1) || 'dashboard'; return titles[value] ? value : 'dashboard'; }
+function metrics() {
+  const cardIds=new Set(content.cards.map(item=>item.id));
+  const lessonIds=new Set(content.lessons.map(item=>item.id));
+  const values=Object.values(progress);
+  return {learned: values.filter(item=>cardIds.has(item.id)&&item.seen).length,
+    due: values.filter(item=>cardIds.has(item.id)&&item.seen&&item.due<=Date.now()).length,
+    hard: values.filter(item=>cardIds.has(item.id)&&item.hard).length,
+    lessons: values.filter(item=>lessonIds.has(item.id)&&item.seen).length,
+    mastery: values.filter(item=>lessonIds.has(item.id)&&item.seen&&item.streak>=2).length};
+}
+function chart(days=7) {
+  const bars=[];
+  for(let index=days-1;index>=0;index--) {
+    const d=new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate()-index);
+    const set=attempts.filter(item=>dayKey(item.at)===dayKey(d));
+    const value=accuracy(set);
+    bars.push(`<div class="chart-col" title="${esc(d.toLocaleDateString('fa-IR'))}: ${value===null?'بدون پاسخ':`${value}% از ${set.length} پاسخ`}"><span class="chart-label">${value===null?'—':fa(value)+'٪'}</span><div class="chart-bar" style="height:${value===null?2:Math.max(3,value)}%"></div><span class="chart-label">${esc(d.toLocaleDateString('fa-IR',{month:'numeric',day:'numeric'}))}</span></div>`);
+  }
+  return `<div class="chart" role="img" aria-label="درصد پاسخ صحیح هر روز">${bars.join('')}</div>`;
+}
+function dashboard() {
+  const m=metrics(), correct=accuracy(attempts);
+  const today=new Intl.DateTimeFormat('fa-IR',{dateStyle:'full'}).format(new Date());
+  return heading('سلام، خوش آمدید','مسیر یادگیری‌تان را از همین‌جا ادامه دهید.',`<div class="date-chip">${esc(today)}</div>`)+
+    `<section class="hero"><div class="hero-content"><div class="eyebrow">یک قدم کوچک، هر روز</div><h2>امروز چه چیزی یاد می‌گیرید؟</h2><p>${m.due ? `${fa(m.due)} واژه منتظر مرور شماست.` : 'مرور روزانه را شروع کنید و آموخته‌هایتان را ماندگارتر کنید.'}</p><a class="btn btn-light" href="#cards">شروع مرور روزانه ←</a></div><div class="hero-art">Aa</div></section>`+
+    `<div class="metrics">${metric('واژه‌های مطالعه‌شده',m.learned,'از '+fa(content.cards.length)+' کارت','▤')}${metric('در انتظار مرور',m.due,'مرورهای سررسیدشده','◷')}${metric('گرامر مطالعه‌شده',m.lessons,'از '+fa(content.lessons.length)+' درس','◈')}${metric('پاسخ صحیح',percent(correct),fa(attempts.length)+' پاسخ ثبت‌شده','◎',true)}</div>`+
+    `<div class="section-heading"><h2>از کجا شروع کنیم؟</h2><a href="#stats">مشاهدهٔ همهٔ آمار ←</a></div><div class="quick-grid">${quick('مرور واژگان','کارت‌های جدید و مرورهای امروز','cards','▤')}${quick('یک مبحث گرامر','یادگیری کوتاه، همراه با مثال','grammar','◈')}${quick('خودت را امتحان کن','پرسش از مباحث مطالعه‌شده','quiz','✳')}</div>`+
+    `<div class="section-heading"><h2>نگاهی به مسیر شما</h2></div><div class="grid-two"><section class="panel"><h3>دقت پاسخ‌ها در هفت روز اخیر</h3><p>درصد پاسخ درست؛ روز بدون پاسخ با خط کوتاه نمایش داده می‌شود.</p>${chart()}</section><section class="panel"><h3>میز مطالعه</h3><div class="progress-label"><span>واژگان مطالعه‌شده</span><span>${fa(m.learned)} / ${fa(content.cards.length)}</span></div><div class="bar"><span style="width:${100*m.learned/content.cards.length}%"></span></div><div class="progress-label"><span>گرامر مطالعه‌شده</span><span>${fa(m.lessons)} / ${fa(content.lessons.length)}</span></div><div class="bar"><span style="width:${100*m.lessons/content.lessons.length}%"></span></div><p>این اعداد میزان مطالعه‌اند؛ نشان‌دهندهٔ درصد کنکور نیستند.</p></section></div>`;
+}
+function metric(label,value,note,icon,raw=false){return `<div class="metric"><div class="metric-top"><span>${esc(label)}</span><span class="metric-icon">${icon}</span></div><strong>${raw?value:fa(value)}</strong><small>${esc(note)}</small></div>`}
+function quick(title,desc,link,icon){return `<a class="mini-card" href="#${link}"><div class="metric-icon">${icon}</div><span class="arrow">←</span><h3>${esc(title)}</h3><p>${esc(desc)}</p></a>`}
+
+function filteredCards() {
+  let list=content.cards.filter(card=>{
+    const p=progress[card.id]||{};
+    return (category==='all'||card.category===category) && (!search || `${card.word} ${card.meaning}`.toLowerCase().includes(search.toLowerCase())) &&
+      (filter==='all'||filter==='random'||filter==='frequency'||(filter==='new'&&!p.seen)||(filter==='due'&&p.seen&&p.due<=Date.now())||(filter==='forgotten'&&p.seen&&(p.streak===0||p.wrong>p.right))||(filter==='hard'&&p.hard));
+  });
+  if(filter==='frequency') list.sort((a,b)=>(b.frequency||0)-(a.frequency||0));
+  if(filter==='due') list.sort((a,b)=>(progress[a.id]?.due||0)-(progress[b.id]?.due||0));
+  return list;
+}
+function chooseCard(list, advance=false) {
+  if(!list.length){currentCard=null;return;}
+  const index=list.findIndex(card=>card.id===currentCard);
+  if(filter==='random' && (advance||index<0)) currentCard=list[Math.floor(Math.random()*list.length)].id;
+  else if(index<0) currentCard=list[0].id;
+  else if(advance) currentCard=list[(index+1)%list.length].id;
+}
+function cardsView() {
+  const list=filteredCards(); chooseCard(list); const card=content.cards.find(item=>item.id===currentCard);
+  const tabs=[['due','مرور امروز'],['new','جدید'],['forgotten','فراموش‌شده'],['hard','دشوار'],['all','همه'],['random','تصادفی'],['frequency','ثبت بیشتر']];
+  const tools=`<div class="toolbar"><input class="input" id="card-search" placeholder="جست‌وجوی واژه یا معنی" value="${esc(search)}" aria-label="جست‌وجوی واژه"><select class="select" id="card-category" aria-label="دستهٔ واژه"><option value="all">همهٔ دسته‌ها</option>${Object.entries(categoryNames).map(([key,name])=>`<option value="${key}" ${category===key?'selected':''}>${name}</option>`).join('')}</select></div><div class="tabs">${tabs.map(([key,label])=>`<button class="tab ${filter===key?'active':''}" data-action="filter" data-value="${key}">${label}</button>`).join('')}</div>`;
+  if(!card) return heading('مرور واژگان','هر کارت را برگردانید، سپس میزان یادگیری را انتخاب کنید.')+tools+empty('در این فهرست کارتی نیست','از فیلتر «جدید» یا «همه» شروع کنید.');
+  const p=progress[card.id]||{};
+  const detail=flipped?`<div class="meaning">${esc(card.meaning)}</div><div class="card-detail"><div><strong>نقش:</strong> ${esc(card.pos || 'ثبت نشده')}</div>${card.usage?`<div><strong>کاربرد:</strong> ${esc(card.usage)}</div>`:''}${card.refs?`<div><strong>ارجاع مقدماتی:</strong> ${esc(card.refs)}</div>`:''}${card.frequency?`<div><strong>ثبت در منابع:</strong> ${fa(card.frequency)}؛ فراوانی قطعی آزمون نیست.</div>`:''}<div><strong>مرور بعد:</strong> ${date(p.due)}</div></div>`:`<div class="muted">برای دیدن معنی، کارت را لمس کنید</div>`;
+  return heading('مرور واژگان','هر کارت را برگردانید، سپس میزان یادگیری را انتخاب کنید.')+tools+`<div class="flash-wrap"><div class="progress-label"><span>${esc(categoryNames[card.category])} · ${fa(list.length)} کارت در فهرست</span><span>${p.hard?'★ دشوار':'برای ذخیره، میزان یادگیری را انتخاب کنید'}</span></div><div class="flash" role="button" tabindex="0" aria-label="نمایش معنی کارت" data-action="flip"><span class="tag">${esc(categoryNames[card.category])}</span><div class="word" lang="en">${esc(card.word)}</div>${detail}</div><div class="rating">${button('🔊 تلفظ','speak','btn btn-outline btn-small')}${button(p.hard?'برداشتن نشان دشوار':'☆ نشان دشوار','hard','btn btn-outline btn-small')}${button('کارت بعدی','next-card','btn btn-outline btn-small')}</div>${flipped?`<div class="rating">${button('بلد نبودم','rate-again','btn btn-bad')}${button('تقریباً بلد بودم','rate-almost','btn btn-warn')}${button('بلد بودم','rate-known','btn btn-good')}</div>`:''}<p class="muted" style="text-align:center">تلفظ به صدای نصب‌شده روی دستگاه وابسته است. مثال فقط در صورت وجود در منبع نشان داده می‌شود.</p></div>`;
+}
+function grammarView() {
+  if(!content.lessons.some(item=>item.id===lessonId)) lessonId=content.lessons[0]?.id;
+  const lesson=content.lessons.find(item=>item.id===lessonId), p=progress[lessonId]||{};
+  return heading('گرامر، قدم به قدم','درس را بخوانید و وضعیت تسلط خود را ثبت کنید.')+`<div class="lesson-layout"><aside class="panel lesson-list">${content.lessons.map(item=>`<button class="${item.id===lessonId?'active':''}" data-action="lesson" data-id="${esc(item.id)}">${progress[item.id]?.seen?'✓ ':''}${esc(item.title)}</button>`).join('')}</aside><article class="panel"><span class="eyebrow">درس گرامر</span><h2>${esc(lesson.title)}</h2><div class="lesson-body">${markdown(lesson.body)}</div><div class="rating">${button('نیاز به مرور','grammar-again','btn btn-bad')}${button('تا حدی یاد گرفتم','grammar-almost','btn btn-warn')}${button('یاد گرفتم','grammar-known','btn btn-good')}</div><p class="muted">آخرین مرور: ${date(p.last)} · مرور بعدی: ${date(p.due)}</p><a class="btn btn-soft btn-small" href="#quiz">آزمون از مباحث آموخته‌شده</a></article></div>`;
+}
+function quizHome(reading=false) {
+  const available=reading?content.questions.filter(item=>item.type==='reading'):content.questions.filter(item=>eligible(item,progress,quizMode));
+  const allLearned=content.questions.filter(item=>eligible(item,progress,'learned')).length;
+  const modes=reading?'':`<label>نوع انتخاب <select id="quiz-mode" class="select"><option value="learned" ${quizMode==='learned'?'selected':''}>مطالب یادگرفته‌شده</option><option value="weak" ${quizMode==='weak'?'selected':''}>نقاط ضعف</option><option value="due" ${quizMode==='due'?'selected':''}>موعد مرور</option></select></label>`;
+  return heading(reading?'درک مطلب و کلوز':'آزمون یادگرفته‌ها',reading?'متن‌ها و سؤال‌های تألیفی را بخوانید و پاسخ دهید.':'دوست دارید از کلمات و قواعدی که تا الان یاد گرفته‌اید چند سؤال حل کنید؟')+
+    `<div class="panel question-card"><span class="eyebrow">بانک سؤال آفلاین</span><h2>${reading?'تمرین درک متن':'یک آزمون کوتاه بسازید'}</h2><p>${reading?'سؤال‌ها با متن مربوط نمایش داده می‌شوند.':`در حالت فعلی ${fa(available.length)} سؤال واجد شرایط است؛ مجموع سؤالات از مطالب دیده‌شده ${fa(allLearned)} است.`}</p>${!reading?'<div class="alert">واژهٔ مورد سؤال و در پرسش‌های کاربردی واژگانی همهٔ واژه‌های گزینه‌ها باید مطالعه شده باشند. در گرامر، مبحث مربوط باید علامت خورده باشد. پرسش‌های معنی پیشاپیش از مدخل‌های واژه‌نامه ساخته شده‌اند؛ سؤال‌های کاربردی جداگانه تألیفی‌اند.</div>':''}<div class="toolbar">${modes}<label>تعداد سؤال <input type="number" class="select" id="quiz-count" min="1" max="${Math.max(1,available.length)}" value="${Math.min(5,Math.max(1,available.length))}" style="width:80px"></label></div>${available.length?button('شروع تمرین',reading?'start-reading':'start-quiz') : empty('هنوز سؤال واجد شرایط ندارید','ابتدا کارت‌ها را مرور کنید یا درس گرامر را مطالعه و ثبت کنید.')}</div>`;
+}
+function startQuiz(reading) {
+  let pool=reading?content.questions.filter(item=>item.type==='reading'):content.questions.filter(item=>eligible(item,progress,quizMode));
+  if(!reading) pool=[...pool].sort(()=>Math.random()-.5); else pool=[...pool].sort((a,b)=>a.id.localeCompare(b.id));
+  const input=Number(document.querySelector('#quiz-count')?.value || 5), count=Math.max(1,Math.min(pool.length,Number.isFinite(input)?Math.floor(input):5));
+  quiz={items:pool.slice(0,count),index:0,answered:false,choice:null,correct:0,reading}; render();
+}
+function quizView() {
+  if(quiz.index>=quiz.items.length) return heading('نتیجهٔ تمرین','نتیجه در تاریخچهٔ همین دستگاه ذخیره شد.')+`<div class="panel question-card"><div class="eyebrow">تمرین تمام شد</div><h2>${fa(quiz.correct)} پاسخ درست از ${fa(quiz.items.length)}</h2><p>این نتیجه عملکرد شما در همین مجموعه است و پیش‌بینی قطعی کنکور نیست.</p>${button('تمرین تازه','quiz-home')}</div>`;
+  const q=quiz.items[quiz.index], t=q.type==='vocab'?'واژگان':q.type==='grammar'?'گرامر':'درک مطلب';
+  return heading(quiz.reading?'درک مطلب و کلوز':'آزمون یادگرفته‌ها',`سؤال ${fa(quiz.index+1)} از ${fa(quiz.items.length)} · ${t}`)+`<div class="panel question-card"><span class="eyebrow">${esc(q.passageTitle||(q.origin==='assembled'?'مرور معنی واژه':t))}</span>${q.passage?`<div class="passage">${esc(q.passage)}</div>`:''}<p class="question-stem" ${q.origin==='assembled'?'style="direction:rtl;text-align:right;font-family:inherit"':''}>${esc(q.stem)}</p><div class="options">${q.options.map((option,index)=>`<button class="option ${quiz.answered?(index===q.correct?'correct':index===quiz.choice?'incorrect':''):''}" ${q.origin==='assembled'?'style="direction:rtl;text-align:right"':''} data-action="answer" data-choice="${index}" ${quiz.answered?'disabled':''}>${index+1}. ${esc(option)}</button>`).join('')}</div>${quiz.answered?`<div class="answer"><strong>${quiz.choice===q.correct?'درست بود ✓':'پاسخ درست: '+esc(q.options[q.correct])}</strong><div>${esc(q.explanation)}</div>${q.dependencies?.length?`<small>موضوع: ${esc(q.dependencies.map(id=>byId(id)?.word||byId(id)?.title||'').filter(Boolean).join('، '))}</small>`:''}</div><div class="rating">${button(quiz.index+1===quiz.items.length?'دیدن نتیجه':'سؤال بعد','quiz-next')}</div>`:''}</div>`;
+}
+function weakView() {
+  const items=Object.values(progress).filter(item=>item.hard||item.streak===0&&item.wrong>0).sort((a,b)=>(b.wrong||0)-(a.wrong||0));
+  return heading('نقاط نیازمند مرور','موارد فراموش‌شده و کارت‌های نشان‌گذاری‌شده.')+ (items.length?`<div class="list">${items.map(p=>{const item=byId(p.id);if(!item)return '';return `<div class="list-item"><div><strong>${esc(item.word||item.title)}</strong><small>${item.word?'واژه':'گرامر'} · خطا ${fa(p.wrong||0)} · مرور بعد ${date(p.due)}</small></div><button class="btn btn-soft btn-small" data-action="open-weak" data-id="${esc(p.id)}">مرور</button></div>`}).join('')}</div>`:empty('فعلاً موردی ثبت نشده','پس از مرور یا پاسخ نادرست، موارد اینجا نمایش داده می‌شوند.'));
+}
+function statsView() {
+  const m=metrics();
+  const types=[['vocab','واژگان'],['grammar','گرامر'],['reading','درک مطلب و کلوز']];
+  const week=attempts.filter(item=>item.at>=Date.now()-7*86400000), prev=attempts.filter(item=>item.at>=Date.now()-14*86400000&&item.at<Date.now()-7*86400000);
+  return heading('آمار پیشرفت','روند واقعی پاسخ‌های ثبت‌شده، نه تعداد فعالیت‌ها.')+`<div class="metrics">${metric('کل پاسخ‌ها',attempts.length,'همهٔ تمرین‌ها','▥')}${metric('دقت کل',percent(accuracy(attempts)),'بر اساس پاسخ‌ها','◎',true)}${metric('این هفت روز',percent(accuracy(week)),fa(week.length)+' پاسخ','↗',true)}${metric('هفت روز پیش',percent(accuracy(prev)),fa(prev.length)+' پاسخ','◷',true)}</div><div class="grid-two"><section class="panel"><h2>دقت روزانه</h2><p>هر ستون درصد پاسخ صحیح همان روز است.</p>${chart(7)}</section><section class="panel"><h2>عملکرد بر اساس موضوع</h2>${types.map(([key,label])=>{const data=attempts.filter(item=>item.type===key),v=accuracy(data);return `<div class="progress-label"><span>${label}</span><span>${percent(v)} · ${fa(data.length)} پاسخ</span></div><div class="bar"><span style="width:${v||0}%"></span></div>`}).join('')}<p>گرامر مسلط‌شده بر اساس مرورهای متوالی: ${fa(m.mastery)} مبحث.</p></section></div><div class="panel" style="margin-top:16px"><h2>برآورد آمادگی</h2>${attempts.length<20?'<p>هنوز حداقل ۲۰ پاسخ برای نشان دادن شاخص تمرین ندارید. برآورد پیشین حدود ۲۰ تا ۴۰٪ بود و بر آزمون استانداردشده مبتنی نبود.</p>':`<p>دقت ${fa(accuracy(attempts))}٪ در ${fa(attempts.length)} پاسخ برنامه، شاخص عملکرد همین تمرین‌هاست؛ نمونهٔ آزمون واقعی و نمایندهٔ کنکور نیست و نمی‌توان آن را درصد کنکور پیش‌بینی کرد.</p>`}<div class="alert">نوع سؤال، تکرار، دانش قبلی و کم‌بودن نمونه می‌توانند دقت برنامه را از نتیجهٔ واقعی کنکور متفاوت کنند.</div></div>`;
+}
+function settingsView(){return heading('تنظیمات و پشتیبان','اطلاعات یادگیری شما فقط روی این دستگاه نگهداری می‌شود.')+`<div class="grid-two"><section class="panel"><h2>پشتیبان‌گیری</h2><p>پیش از پاک‌کردن داده‌های مرورگر یا انتقال دستگاه، فایل پشتیبان را دانلود و در مکانی امن نگهداری کنید.</p><div class="rating" style="justify-content:start">${button('دریافت پشتیبان JSON','export')}${button('بازیابی و ادغام پشتیبان','import','btn btn-soft')}</div><input type="file" id="import-file" accept="application/json,.json" class="hide"><p>بازیابی رکوردهای جدید را اضافه می‌کند؛ برای شناسهٔ یکسان، نسخهٔ جدیدتر پیشرفت حفظ می‌شود. پاسخ‌های ثبت‌شده با شناسهٔ یکسان تکرار نمی‌شوند.</p></section><section class="panel"><h2>نصب و نگهداری</h2><p>پس از نخستین بارگذاری، فایل‌های برنامه روی مرورگر ذخیره می‌شوند. مرورگر ممکن است داده‌های سایت را پاک کند؛ پشتیبان مستقل تهیه کنید.</p><div class="rating" style="justify-content:start">${installEvent?button('نصب برنامه','install'):''}${button('درخواست ذخیره‌سازی پایدار','persist','btn btn-outline')}</div><p>در اندروید، در صورت نمایش، از منوی مرورگر «نصب برنامه» یا «افزودن به صفحهٔ اصلی» را انتخاب کنید. برای دسترسی از تلفن، برنامه باید از نشانی HTTPS معتبر بارگذاری شود.</p></section></div>`}
+
+function render(){
+  const route=currentRoute(); document.querySelector('#page-title').textContent=titles[route];
+  document.querySelectorAll('.nav a').forEach(link=>link.classList.toggle('active',link.dataset.route===route));
+  app.innerHTML=route==='dashboard'?dashboard():route==='cards'?cardsView():route==='grammar'?grammarView():route==='weak'?weakView():route==='stats'?statsView():route==='settings'?settingsView():quiz && quiz.reading===(route==='reading')?quizView():quizHome(route==='reading');
+}
+async function saveReview(id,grade) {
+  const record={...schedule(progress[id]||{},grade),id}; await put(db,'progress',record); progress[id]=record;
+  const total=Object.values(progress).filter(item=>item.seen).length;
+  if(total && total%10===0&&!settings[`prompt-${total}`]) {
+    const item={id:`prompt-${total}`,value:true,updatedAt:Date.now()};await put(db,'settings',item);settings[item.id]=item;
+    message('دوست دارید از مطالب یادگرفته‌شده آزمون بدهید؟ بخش آزمون را باز کنید.');
+  }
+}
+async function answer(choice){
+  if(!quiz||quiz.answered||quiz.busy)return;
+  quiz.busy=true; const q=quiz.items[quiz.index],correct=choice===q.correct,now=Date.now();
+  const target=q.type==='vocab'?(q.origin==='assembled'?q.dependencies[0]:q.dependencies[q.correct]):q.type==='grammar'?q.dependencies[0]:null;
+  const updated=target&&progress[target]?{...schedule(progress[target],correct?'known':'again',now),id:target}:null;
+  const attempt={id:globalThis.crypto?.randomUUID?.()||`${now}-${Math.random()}`,questionId:q.id,type:q.type,choice,correct,at:now,targetId:target||null};
+  try{await recordAttempt(db,attempt,updated);attempts.push(attempt);if(updated)progress[target]=updated;quiz.answered=true;quiz.choice=choice;if(correct)quiz.correct++;render();}finally{quiz.busy=false;}
+}
+async function action(event){
+  const node=event.target.closest('[data-action]');if(!node)return;
+  const act=node.dataset.action;
+  if(act==='filter'){filter=node.dataset.value;currentCard=null;flipped=false;render();}
+  else if(act==='flip'){flipped=!flipped;render();}
+  else if(act==='next-card'){chooseCard(filteredCards(),true);flipped=false;render();}
+  else if(act==='hard'){const p={...(progress[currentCard]||{}),id:currentCard,hard:!progress[currentCard]?.hard,updatedAt:Date.now()};await put(db,'progress',p);progress[currentCard]=p;render();}
+  else if(act==='speak'){const card=byId(currentCard);if('speechSynthesis'in window){const utterance=new SpeechSynthesisUtterance(card.word);utterance.lang='en-US';speechSynthesis.cancel();speechSynthesis.speak(utterance);}else message('تلفظ در این مرورگر در دسترس نیست.');}
+  else if(act.startsWith('rate-')){await saveReview(currentCard,act.slice(5));chooseCard(filteredCards(),true);flipped=false;render();}
+  else if(act==='lesson'){lessonId=node.dataset.id;render();}
+  else if(act.startsWith('grammar-')){await saveReview(lessonId,act.slice(8));message('وضعیت یادگیری ذخیره شد.');render();}
+  else if(act==='start-quiz')startQuiz(false);
+  else if(act==='start-reading')startQuiz(true);
+  else if(act==='answer')await answer(Number(node.dataset.choice));
+  else if(act==='quiz-next'){quiz.index++;quiz.answered=false;quiz.choice=null;render();}
+  else if(act==='quiz-home'){quiz=null;render();}
+  else if(act==='open-weak'){const item=byId(node.dataset.id);if(item?.word){filter='all';category='all';search='';currentCard=item.id;flipped=false;location.hash='cards';}else if(item){lessonId=item.id;location.hash='grammar';}}
+  else if(act==='export'){const data=await backup(db),blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`vazherah-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('فایل پشتیبان آماده شد.');}
+  else if(act==='import')document.querySelector('#import-file').click();
+  else if(act==='persist'){const ok=await navigator.storage?.persist?.();message(ok?'ذخیره‌سازی پایدار فعال است.':'مرورگر ذخیره‌سازی پایدار را تضمین نکرد؛ پشتیبان بگیرید.');}
+  else if(act==='install'&&installEvent){await installEvent.prompt();installEvent=null;render();}
+}
+app.addEventListener('click',event=>action(event).catch(error=>message('خطا: '+error.message)));
+app.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.dataset.action==='flip'){event.preventDefault();event.target.click();}});
+app.addEventListener('input',event=>{if(event.target.id==='card-search'){search=event.target.value;currentCard=null;flipped=false;const start=event.target.selectionStart;render();const input=document.querySelector('#card-search');input.focus();input.setSelectionRange(start,start);}});
+app.addEventListener('change',async event=>{try{
+  if(event.target.id==='card-category'){category=event.target.value;currentCard=null;flipped=false;render();}
+  if(event.target.id==='quiz-mode'){quizMode=event.target.value;render();}
+  if(event.target.id==='import-file'&&event.target.files[0]){const file=event.target.files[0];if(file.size>10*1024*1024)throw new Error('فایل بیش از ۱۰ مگابایت است.');const data=JSON.parse(await file.text());await restoreMerge(db,data);await refresh();render();message('پشتیبان با اطلاعات موجود ادغام شد.');}
+}catch(error){message('خطا: '+error.message);}});
+window.addEventListener('hashchange',()=>{quiz=null;document.querySelector('.sidebar').classList.remove('open');render();});
+document.querySelector('#menu').addEventListener('click',()=>document.querySelector('.sidebar').classList.toggle('open'));
+document.querySelector('#theme-toggle').addEventListener('click',async()=>{const item={id:'theme',value:document.documentElement.classList.contains('dark')?'light':'dark',updatedAt:Date.now()};await put(db,'settings',item);settings.theme=item;document.documentElement.classList.toggle('dark',item.value==='dark');});
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installEvent=event;if(currentRoute()==='settings')render();});
+function network(){document.querySelector('#network').textContent=navigator.onLine?'● آنلاین':'● آفلاین';}
+window.addEventListener('online',network);window.addEventListener('offline',network);
+try{
+  db=await openDB();const response=await fetch('./content.json');if(!response.ok)throw new Error('محتوای آموزشی بارگذاری نشد.');content=await response.json();await refresh();network();render();
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>message('ذخیرهٔ آفلاین فعال نشد؛ نشانی HTTPS یا localhost را بررسی کنید.'));
+}catch(error){app.innerHTML=`<div class="panel"><h2>برنامه آماده نشد</h2><p>${esc(error.message)}</p><p>برنامه را از طریق سرور محلی باز کنید و اجازهٔ ذخیره‌سازی مرورگر را بررسی کنید.</p></div>`;}

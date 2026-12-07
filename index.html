@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101e30">
+  <meta name="description" content="مطالعه، مرور و تمرین آفلاین زبان دکتری">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>واژه‌راه | همراه زبان دکتری</title>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><span class="brand-icon">و</span><span>واژه‌راه<small>همراه زبان دکتری</small></span></a>
+      <div class="side-label">مسیر یادگیری</div>
+      <nav class="nav" aria-label="بخش‌های برنامه">
+        <a href="#dashboard" data-route="dashboard"><span>◫</span> نمای کلی</a>
+        <a href="#cards" data-route="cards"><span>▤</span> واژگان</a>
+        <a href="#grammar" data-route="grammar"><span>◈</span> گرامر</a>
+        <a href="#quiz" data-route="quiz"><span>✳</span> آزمون یادگرفته‌ها</a>
+        <a href="#reading" data-route="reading"><span>▧</span> درک مطلب و کلوز</a>
+        <a href="#weak" data-route="weak"><span>◎</span> نقاط نیازمند مرور</a>
+        <a href="#stats" data-route="stats"><span>▥</span> آمار پیشرفت</a>
+        <a href="#settings" data-route="settings"><span>⚙</span> تنظیمات و پشتیبان</a>
+      </nav>
+      <div class="sidebar-bottom"><span class="status-dot"></span><span>مطالعه، حتی آفلاین</span><small>اطلاعات روی همین دستگاه ذخیره می‌شوند.</small></div>
+    </aside>
+    <div class="main-wrap">
+      <header class="topbar"><button class="menu-button" id="menu" aria-label="باز کردن فهرست">☰</button><div class="crumb">فضای یادگیری <span>/</span> <strong id="page-title">نمای کلی</strong></div><div class="top-actions"><span class="network" id="network"></span><button id="theme-toggle" class="icon-button" aria-label="تغییر حالت روشن و تاریک">◐</button></div></header>
+      <main id="app" tabindex="-1"><div class="loading">در حال آماده‌سازی محتوای آموزشی…</div></main>
+      <footer>ساخته‌شده برای مطالعهٔ پیوسته <span>·</span> داده‌های شما روی همین دستگاه می‌مانند</footer>
+    </div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
