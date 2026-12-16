@@ -1,4 +1,4 @@
-import { schedule, eligible, accuracy, dayKey, studyCards, isHighPriority } from './core.js';
+import { schedule, eligible, accuracy, dayKey, studyCards, isHighPriority, selectVocabulary } from './core.js';
 import { openDB, all, put, backup, restoreMerge, recordAttempt, migrateVocabulary } from './db.js';
 import { syncGithub } from './github-sync.js';
 
@@ -70,14 +70,7 @@ function metric(label,value,note,icon,raw=false){return `<div class="metric"><di
 function quick(title,desc,link,icon){return `<a class="mini-card" href="#${link}"><div class="metric-icon">${icon}</div><span class="arrow">←</span><h3>${esc(title)}</h3><p>${esc(desc)}</p></a>`}
 
 function filteredCards() {
-  let list=content.cards.filter(card=>{
-    const p=progress[card.id]||{};
-    return (filter==='retired'?p.retired:!p.retired) && (category==='all'||card.category===category) && (!search || `${card.word} ${card.meaning}`.toLowerCase().includes(search.toLowerCase())) &&
-      (filter==='retired'||filter==='all'||filter==='random'||filter==='frequency'||(filter==='priority'&&isHighPriority(card))||(filter==='new'&&!p.seen)||(filter==='due'&&p.seen&&p.due<=Date.now())||(filter==='forgotten'&&p.seen&&(p.streak===0||p.wrong>p.right))||(filter==='hard'&&p.hard));
-  });
-  if(filter==='frequency') list.sort((a,b)=>(b.frequency||0)-(a.frequency||0));
-  if(filter==='due') list.sort((a,b)=>(progress[a.id]?.due||0)-(progress[b.id]?.due||0));
-  return list;
+  return selectVocabulary(content.cards,progress,{filter,category,search}).list;
 }
 function chooseCard(list, advance=false) {
   if(!list.length){currentCard=null;return;}
@@ -87,14 +80,16 @@ function chooseCard(list, advance=false) {
   else if(advance) currentCard=list[(index+1)%list.length].id;
 }
 function cardsView() {
-  const list=filteredCards(); chooseCard(list); const card=content.cards.find(item=>item.id===currentCard);
+  const selection=selectVocabulary(content.cards,progress,{filter,category,search});
+  const list=selection.list; chooseCard(list); const card=content.cards.find(item=>item.id===currentCard);
   const tabs=[['due','مرور امروز'],['priority',`اولویت بالا · ${fa(content.cards.filter(isHighPriority).length)}`],['new','جدید'],['forgotten','فراموش‌شده'],['hard','دشوار'],['all','همه'],['random','تصادفی'],['frequency','فراوانی'],['retired','کنارگذاشته‌شده']];
   const tools=`<div class="toolbar"><input class="input" id="card-search" placeholder="جست‌وجوی واژه یا معنی" value="${esc(search)}" aria-label="جست‌وجوی واژه"><select class="select" id="card-category" aria-label="دستهٔ واژه"><option value="all">همهٔ دسته‌ها</option>${Object.entries(categoryNames).map(([key,name])=>`<option value="${key}" ${category===key?'selected':''}>${name}</option>`).join('')}</select></div><div class="tabs">${tabs.map(([key,label])=>`<button class="tab ${filter===key?'active':''}" data-action="filter" data-value="${key}">${label}</button>`).join('')}</div>`;
-  if(!card) return heading('مرور واژگان','هر کارت را برگردانید، سپس میزان یادگیری را انتخاب کنید.')+tools+empty('در این فهرست کارتی نیست','از فیلتر «جدید» یا «همه» شروع کنید.');
+  const counts=['priority','new','all'].includes(filter)?`<p class="muted">${fa(selection.remaining)} از ${fa(selection.total)} واژه هنوز مطالعه نشده است.</p>`:'';
+  if(!card) return heading('مرور واژگان','هر کارت را برگردانید، سپس میزان یادگیری را انتخاب کنید.')+tools+counts+empty('در این فهرست کارتی نیست','برای مرور واژه‌های مطالعه‌شده از فیلتر «مرور امروز» یا «همه» استفاده کنید.');
   const p=progress[card.id]||{};
   const family=(card.family||[]).map(item=>`<div class="family-item"><strong dir="ltr">${esc(item.word)}</strong> · ${esc(item.meaning)}<br><span dir="ltr">${esc(item.example)}</span></div>`).join('');
   const detail=flipped>=2?`<div class="example" dir="ltr">${esc(card.example)}</div><div class="meaning">${esc(card.meaning)}</div><div class="card-detail">${card.pos?`<div><strong>نقش:</strong> ${esc(card.pos)}</div>`:''}${card.usage?`<div><strong>کاربرد:</strong> ${esc(card.usage)}</div>`:''}<div><strong>تکرار در OCR:</strong> ${fa(card.frequency)}</div>${family?`<div><strong>هم‌خانواده‌های منتخب:</strong>${family}</div>`:''}<div><strong>مرور بعد:</strong> ${date(p.due)}</div></div>`:flipped===1?`<div class="example" dir="ltr">${esc(card.example)}</div><div class="muted">برای دیدن معنی و خانواده دوباره لمس کنید</div>`:`<div class="muted">برای دیدن مثال، کارت را لمس کنید</div>`;
-  return heading('مرور واژگان','اول مثال را ببینید؛ لمس دوم معنی و خانواده را نشان می‌دهد.')+tools+`<div class="flash-wrap"><div class="progress-label"><span>${esc(categoryNames[card.category])} · ${fa(list.length)} کارت در فهرست</span><span>${p.hard?'★ دشوار':'برای ذخیره، میزان یادگیری را انتخاب کنید'}</span></div><div class="flash" role="button" tabindex="0" aria-label="نمایش مرحلهٔ بعد کارت" data-action="flip"><span class="tag">${esc(categoryNames[card.category])}</span><div class="word" lang="en">${esc(card.word)}</div>${detail}</div><div class="rating">${button('🔊 تلفظ','speak','btn btn-outline btn-small')}${button(p.hard?'برداشتن نشان دشوار':'☆ نشان دشوار','hard','btn btn-outline btn-small')}${button('کارت بعدی','next-card','btn btn-outline btn-small')}</div><div class="rating">${button('بلد نبودم','rate-again','btn btn-bad')}${button('تقریباً بلد بودم','rate-almost','btn btn-warn')}${button('بلد بودم','rate-known','btn btn-good')}${p.retired?button('بازگرداندن به مرور','rate-again','btn btn-outline'):button('دیگر نشان نده','rate-retire','btn btn-outline')}</div><p class="muted" style="text-align:center">ترتیب مطالعه: پرتکرارهای عمومی، خاص، ساده و تخصصی؛ سپس اولویت دوم و سوم. ترجمهٔ جمله‌ها در فایل منبع موجود نبود.</p></div>`;
+  return heading('مرور واژگان','اول مثال را ببینید؛ لمس دوم معنی و خانواده را نشان می‌دهد.')+tools+counts+`<div class="flash-wrap"><div class="progress-label"><span>${esc(categoryNames[card.category])} · ${fa(list.length)} کارت در فهرست</span><span>${p.hard?'★ دشوار':'برای ذخیره، میزان یادگیری را انتخاب کنید'}</span></div><div class="flash" role="button" tabindex="0" aria-label="نمایش مرحلهٔ بعد کارت" data-action="flip"><span class="tag">${esc(categoryNames[card.category])}</span><div class="word" lang="en">${esc(card.word)}</div>${detail}</div><div class="rating">${button('🔊 تلفظ','speak','btn btn-outline btn-small')}${button(p.hard?'برداشتن نشان دشوار':'☆ نشان دشوار','hard','btn btn-outline btn-small')}${button('کارت بعدی','next-card','btn btn-outline btn-small')}</div><div class="rating">${button('بلد نبودم','rate-again','btn btn-bad')}${button('تقریباً بلد بودم','rate-almost','btn btn-warn')}${button('بلد بودم','rate-known','btn btn-good')}${p.retired?button('بازگرداندن به مرور','rate-again','btn btn-outline'):button('دیگر نشان نده','rate-retire','btn btn-outline')}</div><p class="muted" style="text-align:center">ترتیب مطالعه: پرتکرارهای عمومی، خاص، ساده و تخصصی؛ سپس اولویت دوم و سوم. ترجمهٔ جمله‌ها در فایل منبع موجود نبود.</p></div>`;
 }
 function grammarView() {
   if(!content.lessons.some(item=>item.id===lessonId)) lessonId=content.lessons[0]?.id;
