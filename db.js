@@ -1,6 +1,27 @@
 const NAME = 'vazherah-user';
 const VERSION = 1;
 const STORES = ['progress', 'attempts', 'settings'];
+import { selectedProgress } from './core.js';
+export async function migrateVocabulary(db, cards, legacyIdMap) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['progress', 'settings'], 'readwrite');
+    const progress = tx.objectStore('progress'), settings = tx.objectStore('settings');
+    const request = progress.getAll();
+    request.onsuccess = () => {
+      const records = request.result, result = selectedProgress(records, cards, legacyIdMap);
+      if (JSON.stringify(records) === JSON.stringify(result.records)) return;
+      const previous = settings.get('vocabulary-before-895');
+      previous.onsuccess = () => {
+        const archived = [...new Map([...(previous.result?.value || []), ...records].map(item => [JSON.stringify(item), item])).values()];
+        settings.put({id:'vocabulary-before-895', value:archived, updatedAt:Date.now()});
+        progress.clear();
+        for (const record of result.records) progress.put(record);
+      };
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error('انتقال سوابق انجام نشد.'));
+  });
+}
 export function openDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(NAME, VERSION);
