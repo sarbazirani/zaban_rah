@@ -1,4 +1,4 @@
-const CACHE = 'vazherah-shell-v5';
+const CACHE = 'vazherah-shell-v6';
 const FILES = ['./', './index.html', './styles.css', './app.js', './core.js', './db.js', './github-sync.js', './content.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil((async () => {

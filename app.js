@@ -1,4 +1,4 @@
-import { schedule, eligible, accuracy, dayKey, studyCards } from './core.js';
+import { schedule, eligible, accuracy, dayKey, studyCards, isHighPriority } from './core.js';
 import { openDB, all, put, backup, restoreMerge, recordAttempt, migrateVocabulary } from './db.js';
 import { syncGithub } from './github-sync.js';
 
@@ -73,7 +73,7 @@ function filteredCards() {
   let list=content.cards.filter(card=>{
     const p=progress[card.id]||{};
     return (filter==='retired'?p.retired:!p.retired) && (category==='all'||card.category===category) && (!search || `${card.word} ${card.meaning}`.toLowerCase().includes(search.toLowerCase())) &&
-      (filter==='retired'||filter==='all'||filter==='random'||filter==='frequency'||(filter==='new'&&!p.seen)||(filter==='due'&&p.seen&&p.due<=Date.now())||(filter==='forgotten'&&p.seen&&(p.streak===0||p.wrong>p.right))||(filter==='hard'&&p.hard));
+      (filter==='retired'||filter==='all'||filter==='random'||filter==='frequency'||(filter==='priority'&&isHighPriority(card))||(filter==='new'&&!p.seen)||(filter==='due'&&p.seen&&p.due<=Date.now())||(filter==='forgotten'&&p.seen&&(p.streak===0||p.wrong>p.right))||(filter==='hard'&&p.hard));
   });
   if(filter==='frequency') list.sort((a,b)=>(b.frequency||0)-(a.frequency||0));
   if(filter==='due') list.sort((a,b)=>(progress[a.id]?.due||0)-(progress[b.id]?.due||0));
@@ -88,7 +88,7 @@ function chooseCard(list, advance=false) {
 }
 function cardsView() {
   const list=filteredCards(); chooseCard(list); const card=content.cards.find(item=>item.id===currentCard);
-  const tabs=[['due','مرور امروز'],['new','جدید'],['forgotten','فراموش‌شده'],['hard','دشوار'],['all','همه'],['random','تصادفی'],['frequency','فراوانی'],['retired','کنارگذاشته‌شده']];
+  const tabs=[['due','مرور امروز'],['priority',`اولویت بالا · ${fa(content.cards.filter(isHighPriority).length)}`],['new','جدید'],['forgotten','فراموش‌شده'],['hard','دشوار'],['all','همه'],['random','تصادفی'],['frequency','فراوانی'],['retired','کنارگذاشته‌شده']];
   const tools=`<div class="toolbar"><input class="input" id="card-search" placeholder="جست‌وجوی واژه یا معنی" value="${esc(search)}" aria-label="جست‌وجوی واژه"><select class="select" id="card-category" aria-label="دستهٔ واژه"><option value="all">همهٔ دسته‌ها</option>${Object.entries(categoryNames).map(([key,name])=>`<option value="${key}" ${category===key?'selected':''}>${name}</option>`).join('')}</select></div><div class="tabs">${tabs.map(([key,label])=>`<button class="tab ${filter===key?'active':''}" data-action="filter" data-value="${key}">${label}</button>`).join('')}</div>`;
   if(!card) return heading('مرور واژگان','هر کارت را برگردانید، سپس میزان یادگیری را انتخاب کنید.')+tools+empty('در این فهرست کارتی نیست','از فیلتر «جدید» یا «همه» شروع کنید.');
   const p=progress[card.id]||{};

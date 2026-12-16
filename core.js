@@ -1,4 +1,5 @@
 export const DAY = 86400000;
+export function isHighPriority(card) { return Number(card.frequency) >= 5; }
 export function schedule(old = {}, grade, now = Date.now()) {
   if (grade === 'retire') return { ...old, seen:true, retired:true, lastGrade:'retire', last:now, due:0, updatedAt:now };
   const streak = grade === 'again' ? 0 : (old.streak || 0) + 1;
