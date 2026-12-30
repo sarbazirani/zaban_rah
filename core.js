@@ -1,12 +1,12 @@
 export const DAY = 86400000;
 export function isHighPriority(card) { return Number(card.frequency) >= 5; }
-export function selectVocabulary(cards, progress, {filter='due', category='all', search='', now=Date.now()}={}) {
+export function selectVocabulary(cards, progress, {filter='due', category='all', search='', grade='all', now=Date.now()}={}) {
   const query=search.toLowerCase();
   const group=cards.filter(card => (category==='all'||card.category===category) &&
     (!query||`${card.word} ${card.meaning}`.toLowerCase().includes(query)) &&
     (filter!=='priority'||isHighPriority(card)));
   const remaining=group.filter(card=>!progress[card.id]?.seen&&!progress[card.id]?.retired).length;
-  const list=group.filter(card=>{
+  const matching=group.filter(card=>{
     const state=progress[card.id]||{};
     if (filter==='retired') return !!state.retired;
     if (state.retired) return false;
@@ -16,9 +16,17 @@ export function selectVocabulary(cards, progress, {filter='due', category='all',
     if (filter==='hard') return !!state.hard;
     return ['all','random','frequency'].includes(filter);
   });
+  const gradeCounts={known:0,almost:0,again:0,unknown:0,hard:0};
+  for (const card of matching) {
+    const state=progress[card.id]||{};
+    if (['known','almost','again'].includes(state.lastGrade)) gradeCounts[state.lastGrade]++;
+    else gradeCounts.unknown++;
+    if (state.hard) gradeCounts.hard++;
+  }
+  const list=matching.filter(card=>grade==='all'||(grade==='hard'?progress[card.id]?.hard:progress[card.id]?.lastGrade===grade));
   if (filter==='frequency') list.sort((first,second)=>(second.frequency||0)-(first.frequency||0));
   if (filter==='due') list.sort((first,second)=>(progress[first.id]?.due||0)-(progress[second.id]?.due||0));
-  return {list, total:group.length, remaining};
+  return {list, total:group.length, remaining, gradeCounts};
 }
 export function schedule(old = {}, grade, now = Date.now()) {
   if (grade === 'retire') return { ...old, seen:true, retired:true, lastGrade:'retire', last:now, due:0, updatedAt:now };
