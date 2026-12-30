@@ -1,0 +1,40 @@
+const questions = [
+  ['01','The color of the curtains ____ faded.', ['has','have','are','were'],0,'هستهٔ فاعل color مفرد است، پس has می‌آید. have با آن توافق ندارد؛ are و were این ساخت حال کامل را نمی‌سازند.'],
+  ['01','There ____ several messages on the screen.', ['is','are','has','was'],1,'messages جمع است، پس are لازم است. is و was مفردند؛ has در ساخت وجودی به کار نمی‌رود.'],
+  ['02','The writer ____ novel won the prize thanked her editor.', ['who','whose','whom','where'],1,'whose مالکیت novel را نشان می‌دهد. who و whom به‌تنهایی مالکیت نمی‌رسانند؛ where برای مکان است.'],
+  ['02','The artist, ____ lives nearby, painted this wall.', ['who','which','whose','where'],0,'who مرجع انسانی و نقش فاعلی دارد. which برای شخص مناسب نیست؛ whose به اسم متعلق نیاز دارد و where مکان را معرفی می‌کند.'],
+  ['03','Nobody knows where the missing file ____.', ['is','is it','it is','does it'],0,'در پرسش غیرمستقیم ترتیب خبری است: the file is. گزینه‌های دیگر فاعل تکراری دارند یا ترتیب پرسشی را وارد بند می‌کنند.'],
+  ['03','____ she proposed surprised the committee.', ['What','Where','Whose','Because'],0,'بند اسمی What she proposed فاعل جمله است. where مکان می‌خواهد؛ whose مالکیت می‌رساند و because دلیل معرفی می‌کند.'],
+  ['04','They ordered a ____ cable for the repair.', ['two-meter','two-meters','two meters','two meter’s'],0,'صفت مرکب پیش از اسم از واحد مفرد استفاده می‌کند: two-meter. گزینه‌های دیگر ساخت درست صفت مرکب ندارند.'],
+  ['04','This process produces ____ mistakes than the previous one.', ['fewer','less','much','little'],0,'mistakes اسم جمع قابل‌شمارش است و fewer با than مقایسه می‌سازد. less معمولاً با غیرقابل‌شمارش می‌آید؛ much و little این ساخت را نمی‌سازند.'],
+  ['05','Mariam ____ at the clinic since 2021.', ['has worked','works yesterday','was worked','is work'],0,'since همراه حال کامل برای کاری است که از گذشته ادامه دارد. گزینه‌های دیگر یا نشانگر زمانی ناسازگار دارند یا ساختشان نادرست است.'],
+  ['05','As a child, I ____ collect old stamps.', ['used to','am used to','use to','was used to'],0,'used to با فعل پایه عادت گذشته را بیان می‌کند. am/was used to پیش از اسم یا ing به معنی عادت داشتن‌اند؛ use to در جملهٔ مثبت گذشته درست نیست.'],
+  ['06','The ground is wet; it ____ rained overnight.', ['must have','should','must be','should to have'],0,'must have + قسمت سوم برای استنباط دربارهٔ گذشته است. should به‌تنهایی این ساخت را نمی‌سازد؛ must be با rained ناسازگار است و should to have نادرست است.'],
+  ['06','If the shop were closer, we ____ there more often.', ['would walk','will walk','walked','had walked'],0,'شرط فرضی حال با if + گذشته و would + فعل پایه می‌آید. will برای شرط محتمل است؛ دو گزینهٔ دیگر نتیجهٔ مناسب این ساخت نیستند.'],
+  ['07','The invitations ____ yesterday.', ['were delivered','delivered','are deliver','have delivering'],0,'دعوت‌نامه‌ها دریافت‌کنندهٔ عمل‌اند و yesterday گذشته را می‌خواهد: were delivered. delivered به‌تنهایی مجهول نیست و دو گزینهٔ دیگر ساخت نادرست دارند.'],
+  ['07','The painting is believed ____ in the nineteenth century.', ['to have been created','creating','to create','to have creating'],0,'برای ساخته‌شدن پیش از زمان گزارش، مصدر کامل مجهول به کار می‌رود. creating و to create معنای معلوم دارند؛ گزینهٔ آخر از نظر ساخت غلط است.'],
+  ['08','Please remember ____ the lights before leaving.', ['to turn off','turning off','turn off','to turning off'],0,'remember to do یعنی به خاطر داشتن انجام کار بعدی. remembering doing یادآوری خاطرهٔ گذشته است؛ دو گزینهٔ دیگر پس از remember ساخت درست ندارند.'],
+  ['08','The team is committed to ____ waste.', ['reducing','reduce','reduced','to reduce'],0,'to در committed to حرف اضافه است و پس از آن reducing می‌آید. reduce و reduced این جایگاه را پر نمی‌کنند و to reduce یک to اضافه دارد.'],
+  ['09','The manager had the assistant ____ the appointment.', ['confirm','confirmed','to confirm','confirming'],0,'در have + person + base verb فعل پایه می‌آید. confirmed برای ساخت have + thing + past participle است؛ to confirm و confirming در این الگو درست نیستند.'],
+  ['09','I would rather ____ here until the rain stops.', ['wait','to wait','waiting','waited'],0,'پس از would rather فعل پایه می‌آید. to wait، waiting و waited در این ساخت مناسب نیستند.'],
+  ['10','A helmet can prevent a rider from ____ a serious injury.', ['suffering','suffer','to suffer','suffered'],0,'بعد از حرف اضافهٔ from شکل ing می‌آید. suffer، to suffer و suffered مکمل این حرف اضافه نیستند.'],
+  ['10','The discussion will focus ____ the costs of the plan.', ['on','at','for','from'],0,'ترکیب معمول focus on است. at، for و from در این کاربرد جای on را نمی‌گیرند.'],
+  ['11','____ the instructions, the volunteer assembled the shelf.', ['Having read','Have read','Reading to','Was read'],0,'Having read نشان می‌دهد خواندن پیش از کار اصلی انجام شده است. Have read جملهٔ صرف‌شده است و دو گزینهٔ دیگر عبارت آغازین مناسبی نمی‌سازند.'],
+  ['11','With the lights ____, the room looked warmer.', ['dimmed','dim them','dimming it','to dim them'],0,'در عبارت with + اسم + قسمت سوم، lights دریافت‌کنندهٔ عمل کم‌نور شدن است. گزینه‌های دیگر در این ساخت مفعول یا مصدر نامناسب دارند.'],
+  ['12','____ the heavy traffic, the bus arrived on time.', ['Despite','Although','Because','However'],0,'despite با گروه اسمی the heavy traffic می‌آید. although و because بند کامل می‌خواهند؛ however به این شکل پیش از گروه اسمی به کار نمی‌رود.'],
+  ['12','____ she was nervous, she delivered the speech clearly.', ['Although','Despite','Because of','In spite of'],0,'although بند دارای فاعل و فعل می‌گیرد. سه گزینهٔ دیگر در این جایگاه گروه اسمی یا ing می‌خواهند.'],
+  ['13','The suitcase was ____ heavy that I asked for help.', ['so','such','enough','too'],0,'الگو so + adjective + that است. such پیش از گروه اسمی می‌آید؛ enough و too با این جایگاه و that سازگار نیستند.'],
+  ['13','She lowered her voice ____ the baby could sleep.', ['so that','despite','because of','unless'],0,'so that هدف را با یک بند بیان می‌کند. despite و because of گروه اسمی می‌خواهند؛ unless شرط منفی می‌سازد و هدف را نمی‌رساند.'],
+  ['14','The new printer is quieter ____ the old one.', ['than','as','that','from'],0,'صفت مقایسه‌ای quieter با than می‌آید. as در ساخت برابری است و that و from رابط مناسب این مقایسه نیستند.'],
+  ['14','The more carefully you plan, ____ mistakes you make.', ['the fewer','the fewest','less','fewer than'],0,'در مقایسهٔ هم‌بسته هر دو بخش با the + مقایسه‌ای ساخته می‌شوند. سه گزینهٔ دیگر بخش دوم این الگو را کامل نمی‌کنند.'],
+  ['15','Never ____ such a clear explanation before.', ['have I heard','I have heard','I heard have','have heard I'],0,'با never در آغاز جمله، فعل کمکی پیش از فاعل می‌آید: have I heard. سایر گزینه‌ها ترتیب درست وارونگی را ندارند.'],
+  ['15','The role involves planning events and ____ reports.', ['writing','write','to writing','written'],0,'planning و writing هر دو ing و هم‌پایه‌اند. write، to writing و written با ساخت هم‌پایهٔ داده‌شده هماهنگ نیستند.'],
+  ['16','It was the technician ____ repaired the device.', ['who','where','whose','what'],0,'در جملهٔ تأکیدی، who به شخص اشاره می‌کند و فاعل repaired است. where مکان است؛ whose مالکیت می‌خواهد و what در این ساخت مناسب نیست.'],
+  ['16','She was the first person ____ the solution.', ['to discover','discovering to','discover','discovered to'],0,'پس از عدد ترتیبی، مصدر با to می‌تواند اسم را توصیف کند. گزینه‌های دیگر ساخت مصدر مناسب پس از person ندارند.']
+];
+
+export const grammarQuestions = questions.map(([lesson, stem, options, correct, explanation], index) => ({
+  id:`astra-grammar-${String(index+1).padStart(3,'0')}`,
+  type:'grammar', stem, options, correct, explanation, difficulty:2,
+  dependencies:[`ga-astra-${lesson}`]
+}));

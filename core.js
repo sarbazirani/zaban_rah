@@ -40,7 +40,8 @@ export function schedule(old = {}, grade, now = Date.now()) {
 export function eligible(question, progress, mode = 'learned', now = Date.now()) {
   if (question.type === 'reading' || !question.dependencies?.length) return false;
   if (!question.dependencies.every(id => progress[id]?.seen)) return false;
-  if (question.type === 'vocab' && question.dependencies.some(id => progress[id]?.retired || progress[id]?.lastGrade === 'known')) return false;
+  if (question.type === 'vocab' && question.dependencies.some(id => progress[id]?.retired)) return false;
+  if (mode === 'problem' && !question.dependencies.some(id => ['almost','again'].includes(progress[id]?.lastGrade))) return false;
   if (mode === 'weak') return question.dependencies.some(id => (progress[id]?.wrong || 0) > (progress[id]?.right || 0) || progress[id]?.hard);
   if (mode === 'due') return question.dependencies.some(id => (progress[id]?.due || Infinity) <= now);
   return true;
@@ -60,7 +61,8 @@ export function selectedProgress(records, cards, legacyIdMap) {
 export function studyCards(cards, progress, mode='learned', now=Date.now()) {
   return cards.filter(card => {
     const state=progress[card.id];
-    if (!state?.seen || state.retired || state.lastGrade==='known') return false;
+    if (!state?.seen || state.retired) return false;
+    if (mode==='problem') return ['almost','again'].includes(state.lastGrade);
     if (mode==='weak') return state.hard || state.lastGrade==='again' || (state.wrong||0)>(state.right||0);
     if (mode==='due') return state.due <= now;
     return true;
